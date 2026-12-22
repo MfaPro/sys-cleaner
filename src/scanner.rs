@@ -176,7 +176,6 @@ pub fn print_summary(output: &ScanOutput, dry_run: bool) {
     if dry_run {
         println!("\n[Mode --dry-run: tidak ada file yang dihapus.]");
     }
-    println!("Catatan: Penghapusan belum tersedia sampai Tahap 4.");
 }
 
 #[cfg(test)]

@@ -67,3 +67,39 @@
 - `src/scanner.rs`: filter `--days`, `last_modified`, `format_size` (humansize), `print_summary`, dan unit test
 - `src/main.rs`: integrasi `scan()`, spinner `indicatif`, dan `print_summary()`
 - Unit test baru: filter `--days`, tanpa `--days`, verifikasi dry-run tidak menghapus file
+
+### Status
+✅ Tahap 3 selesai. Siap lanjut Tahap 4a (Penghapusan Interaktif).
+
+---
+
+## Tahap 4a: Penghapusan Interaktif & Validasi Keamanan
+**Tanggal:** 2026-12-22
+
+### Keputusan
+- Tambah `dialoguer` ke dependencies (sesuai tabel ROADMAP.md)
+- `freed_space` dalam `CleanupReport` adalah perkiraan dari ukuran saat scan (`item.size`), bukan ukuran aktual setelah penghapusan
+- Mode trash ditunda ke Tahap 4b (bukan dibatalkan)
+- `execute()` tidak punya parameter `confirmed`; konfirmasi ada di `main.rs`
+- Validasi keamanan:
+  - Cek metadata symlink dulu dengan `fs::symlink_metadata`
+  - Jika symlink → "outside_target_path"
+  - `canonicalize` item dan target, validasi `canon_item.starts_with(canon_target) && canon_item != canon_target`
+  - Item gagal: empat alasan: "outside_target_path", "permission_denied", "io_error", "item_not_found"
+- `MultiSelect::interact()` mengembalikan `Vec<usize>`; ambil `results[i].clone()` untuk dikirim ke `execute`
+- Tes unit dalam `#[cfg(test)] mod tests` di `cleaner.rs`, bukan folder `tests/`
+
+### Selesai
+- `src/cleaner.rs`: `CleanupReport`, `execute()` dengan validasi keamanan lengkap
+- `src/main.rs`: integrasi `MultiSelect`, panggil `cleaner::execute()`, tampilkan laporan
+  - Tambahan: field `--permanent`, gerbang mode trash, dua konfirmasi (`Confirm`) sebelum `execute()`
+  - Konfirmasi pertama: "Hapus N item? (ini akan menghapus data)"
+  - Konfirmasi kedua: "Konfirmasi: hapus permanen (tanpa trash)?"
+  - Jika tidak `--permanent` dan tidak `--dry-run`: tampilkan pesan mode trash belum tersedia, return tanpa MultiSelect
+- Enam tes unit di `cleaner.rs` dengan `tempfile::TempDir`:
+  1. Sibling di luar target → "outside_target_path"
+  2. Sibling dengan awalan sama (target_backup/) → "outside_target_path"
+  3. Item sama dengan target → "outside_target_path"
+  4. Pilih `target/sub/`, `target/keep/` tidak dipilih → sub terhapus, keep tetap ada
+  5. List item kosong → report kosong
+  6. Symlink di dalam target (unix-only) → "outside_target_path", symlink dan targetnya tetap ada
