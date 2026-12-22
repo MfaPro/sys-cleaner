@@ -6,6 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 mod cleaner;
+mod config;
 mod scanner;
 
 /// sys-cleaner: CLI untuk membersihkan cache dan file sampah sistem
