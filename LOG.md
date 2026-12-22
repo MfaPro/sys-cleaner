@@ -23,3 +23,27 @@
 
 ### Status
 ✅ Tahap 1 selesai. Siap lanjut Tahap 2 (Scanner).
+
+---
+
+## Tahap 2: Mesin Pemindai & Kalkulasi Ukuran
+**Tanggal:** 2026-12-22
+
+### Keputusan
+- Tambah `walkdir` dan `humansize` ke dependencies (sesuai ROADMAP.md)
+- Tambah `tempfile = "3.8"` ke dev-dependencies (tercatat di ROADMAP.md Tahap 5 untuk unit test)
+- Root path (depth 0) tidak pernah dicocokkan dengan pola target
+- Jika `--path` berupa symlink, tolak dengan error jelas
+- Symlink dilewati sepenuhnya: tidak dicatat, tidak dijelajahi
+- Walk terpisah untuk folder target dengan `follow_links(false)` untuk hitung total ukuran file
+- Error dari walk terpisah → `incomplete = true` pada ScanResult
+- Pola target: `["target", "node_modules", "__pycache__", ".gradle", ".cache"]`
+
+### Selesai
+- Modul `src/scanner.rs` dengan fungsi `scan()` dan `scan_target_folder()`
+- Struct `ScanResult { path, size, incomplete }`
+- Unit test: verifikasi urutan descending, symlink diabaikan, permission handling
+- Verifikasi: `cargo build`, `cargo test` (2 passed), `cargo clippy` berhasil
+
+### Status
+✅ Tahap 2 selesai. Siap lanjut Tahap 3 (Filter & Mode Simulasi).

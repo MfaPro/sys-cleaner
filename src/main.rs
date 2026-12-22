@@ -1,6 +1,8 @@
 use clap::Parser;
 use anyhow::Result;
 
+mod scanner;
+
 /// sys-cleaner: CLI untuk membersihkan cache dan file sampah sistem
 #[derive(Parser, Debug)]
 #[command(name = "sys-cleaner")]
