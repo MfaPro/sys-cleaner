@@ -11,7 +11,14 @@ pub struct CleanupReport {
     pub failed_items: Vec<(PathBuf, String)>,
 }
 
-/// Menghapus item yang dipilih dengan validasi keamanan
+/// Memindahkan item yang dipilih ke Trash sistem dengan validasi keamanan.
+/// Pemindahan ke Trash diimplementasikan melalui crate `trash` (`trash::delete`),
+/// bukan penghapusan permanen.
+///
+/// Catatan: Tes di bawah ini berhenti pada tahap validasi. Tidak ada tes otomatis
+/// yang memanggil `trash::delete` karena memodifikasi Trash asli pengguna dan
+/// tidak dapat dijalankan secara otomatis di CI. Tes Trash harus dilakukan secara
+/// manual di ./test_playground (lihat LOG.md).
 pub fn execute(items: &[ScanResult], target: &Path) -> Result<CleanupReport> {
     let mut deleted_count = 0usize;
     let mut freed_space = 0u64;
@@ -66,24 +73,14 @@ pub fn execute(items: &[ScanResult], target: &Path) -> Result<CleanupReport> {
             continue;
         }
 
-        // Hapus
-        let remove_result = if sym_meta.is_dir() {
-            fs::remove_dir_all(&item.path)
-        } else {
-            fs::remove_file(&item.path)
-        };
-
-        match remove_result {
+        // Pindahkan ke Trash
+        match trash::delete(&canon_item) {
             Ok(()) => {
                 deleted_count += 1;
                 freed_space += item.size;
             }
-            Err(e) => {
-                let reason = if e.kind() == std::io::ErrorKind::PermissionDenied {
-                    "permission_denied"
-                } else {
-                    "io_error"
-                };
+            Err(trash_err) => {
+                let reason = map_trash_error(&trash_err);
                 failed_items.push((item.path.clone(), reason.to_string()));
             }
         }
@@ -94,6 +91,21 @@ pub fn execute(items: &[ScanResult], target: &Path) -> Result<CleanupReport> {
         freed_space,
         failed_items,
     })
+}
+
+/// Map kesalahan dari crate `trash` ke empat alasan gagal yang telah ditetapkan.
+///
+/// - `Error::Os { code: 13, .. }` (PermissionDenied di Linux) → "permission_denied".
+/// - Semua error lain, termasuk `Error::FileSystem` dan `Error::Unknown` → "io_error".
+///
+/// Catatan: Varian `Error::Os` dengan code 13 spesifik untuk Linux. Semua varian
+/// lainnya, termasuk `FileSystem` (hanya tersedia pada freedesktop backend),
+/// jatuh ke "io_error".
+fn map_trash_error(trash_err: &trash::Error) -> &'static str {
+    match trash_err {
+        trash::Error::Os { code, .. } if *code == 13 => "permission_denied",
+        _ => "io_error",
+    }
 }
 
 #[cfg(test)]
@@ -185,41 +197,7 @@ mod tests {
         assert_eq!(report.freed_space, 0);
         assert_eq!(report.failed_items.len(), 1);
         assert_eq!(report.failed_items[0].1, "outside_target_path");
-        assert!(target.exists(), "Target tidak boleh dihapus");
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_selective_deletion() -> Result<()> {
-        let temp = TempDir::new()?;
-        let target = temp.path().join("target_dir");
-        fs::create_dir(&target)?;
-
-        let sub = target.join("sub");
-        fs::create_dir(&sub)?;
-        let mut f1 = File::create(sub.join("file1.txt"))?;
-        f1.write_all(&vec![0u8; 100])?;
-
-        let keep = target.join("keep");
-        fs::create_dir(&keep)?;
-        let mut f2 = File::create(keep.join("file2.txt"))?;
-        f2.write_all(&vec![0u8; 50])?;
-
-        let items = vec![ScanResult {
-            path: sub.clone(),
-            size: 100,
-            incomplete: false,
-            last_modified: None,
-        }];
-
-        let report = execute(&items, &target)?;
-
-        assert_eq!(report.deleted_count, 1);
-        assert_eq!(report.freed_space, 100);
-        assert_eq!(report.failed_items.len(), 0);
-        assert!(!sub.exists(), "Sub harus terhapus");
-        assert!(keep.exists(), "Keep harus tetap ada");
+        assert!(target.exists(), "Target tidak boleh dipindahkan");
 
         Ok(())
     }
@@ -269,7 +247,7 @@ mod tests {
         assert_eq!(report.freed_space, 0);
         assert_eq!(report.failed_items.len(), 1);
         assert_eq!(report.failed_items[0].1, "outside_target_path");
-        assert!(symlink.exists(), "Symlink tidak boleh dihapus");
+        assert!(symlink.exists(), "Symlink tidak boleh dipindahkan");
         assert!(real_file.exists(), "Target symlink harus tetap ada");
 
         Ok(())

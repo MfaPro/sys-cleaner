@@ -24,10 +24,6 @@ struct Args {
     /// Filter minimal umur file (hari) sejak terakhir dimodifikasi
     #[arg(long, value_name = "NUM")]
     days: Option<u64>,
-
-    /// Hapus permanen (tanpa trash)
-    #[arg(long)]
-    permanent: bool,
 }
 
 fn main() -> Result<()> {
@@ -51,13 +47,8 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    if !args.permanent {
-        println!("\nMode trash belum tersedia (Tahap 4b). Gunakan --permanent atau --dry-run.");
-        return Ok(());
-    }
-
     if output.results.is_empty() {
-        println!("\nTidak ada item untuk dihapus.");
+        println!("\nTidak ada item untuk dipindahkan.");
         return Ok(());
     }
 
@@ -74,7 +65,7 @@ fn main() -> Result<()> {
         })
         .collect();
 
-    println!("\nPilih item yang ingin dihapus (spasi untuk pilih, enter untuk lanjut):");
+    println!("\nPilih item yang ingin dipindahkan ke trash (spasi untuk pilih, enter untuk lanjut):");
 
     let selections = MultiSelect::new()
         .items(&items)
@@ -91,36 +82,26 @@ fn main() -> Result<()> {
         .map(|&i| output.results[i].clone())
         .collect();
 
-    // Konfirmasi pertama: hapus N item
-    let confirm1 = Confirm::new()
-        .with_prompt(format!("Hapus {} item? (ini akan menghapus data)", selected_items.len()))
+    // Konfirmasi: pindahkan N item ke trash
+    let confirm = Confirm::new()
+        .with_prompt(format!("Pindahkan {} item ke trash?", selected_items.len()))
         .interact()?;
 
-    if !confirm1 {
-        println!("Penghapusan dibatalkan.");
+    if !confirm {
+        println!("Dibatalkan.");
         return Ok(());
     }
 
-    // Konfirmasi kedua: hapus permanen tanpa trash
-    let confirm2 = Confirm::new()
-        .with_prompt("Konfirmasi: hapus permanen (tanpa trash)?")
-        .interact()?;
-
-    if !confirm2 {
-        println!("Penghapusan dibatalkan.");
-        return Ok(());
-    }
-
-    println!("\nMenghapus {} item...", selected_items.len());
+    println!("\nMemindahkan {} item ke trash...", selected_items.len());
 
     let report = cleaner::execute(&selected_items, Path::new(&args.path))?;
 
     println!("\n=== Laporan Penghapusan ===");
-    println!("Berhasil dihapus: {}", report.deleted_count);
+    println!("Berhasil dipindahkan: {}", report.deleted_count);
     println!("Ruang yang dibebaskan: {}", scanner::format_size(report.freed_space));
 
     if !report.failed_items.is_empty() {
-        println!("\nGagal dihapus ({} item):", report.failed_items.len());
+        println!("\nGagal dipindahkan ({} item):", report.failed_items.len());
         for (path, reason) in &report.failed_items {
             println!("  - {}: {}", path.display(), reason);
         }

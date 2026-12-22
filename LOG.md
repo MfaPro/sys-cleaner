@@ -103,3 +103,30 @@
   4. Pilih `target/sub/`, `target/keep/` tidak dipilih → sub terhapus, keep tetap ada
   5. List item kosong → report kosong
   6. Symlink di dalam target (unix-only) → "outside_target_path", symlink dan targetnya tetap ada
+
+---
+
+## Tahap 4b: Penghapusan via Trash (Ganti Rencana 4a)
+**Tanggal:** 2026-12-22
+
+### Keputusan
+- **Trash saja**: mode penghapusan hanya memindahkan ke Trash menggunakan crate `trash = "5.4"` (`trash::delete(&canon_item)`).
+- **`--permanent` dihapus**: flag `--permanent` di `Args` dan logika penghapusan permanen di `cleaner::execute` dihapus demi keamanan (sesuai aturan CLAUDE.md:18 bahwa mode default adalah trash, dan mengurangi risiko kehilangan data tak terbalikkan).
+- **Konfirmasi satu kali**: karena operasi hanya memindahkan ke trash (dapat dipulihkan), konfirmasi ganda diganti menjadi satu `dialoguer::Confirm`: `"Pindahkan N item ke trash?"`. Jika No, tampilkan `"Dibatalkan."` dan keluar.
+- **Mapping error `trash::Error`**:
+  - `trash::Error::Os { code: 13, .. }` → `"permission_denied"` (spesifik Linux/EACCES, perkiraan; varian `Error::FileSystem` pada freedesktop backend dan error lain jatuh ke `"io_error"`).
+  - Empat alasan gagal tetap dipertahankan: `outside_target_path`, `permission_denied`, `io_error`, `item_not_found`.
+- **`freed_space`**: tetap dihitung dari `item.size` untuk item yang berhasil dipindah ke trash; nilai ini adalah perkiraan dari ukuran saat scan, bukan ruang fisik yang langsung dikosongkan di disk sampai Trash dikosongkan.
+- **Tidak ada tes otomatis yang memanggil `trash::delete`**: semua unit test di `cleaner.rs` berhenti pada validasi path agar tidak menyentuh Trash asli pengguna.
+
+### Selesai
+- `Cargo.toml`: tambah `trash = "5.4"` (sudah tercantum di `ROADMAP.md`)
+- `src/main.rs`: hapus `--permanent`, hapus placeholder trash, ubah konfirmasi menjadi satu kali (`"Pindahkan N item ke trash?"`)
+- `src/cleaner.rs`: ganti hapus permanen dengan `trash::delete(&canon_item)`, tambah `map_trash_error()`, hapus `test_selective_deletion` (5 tes validasi tetap dipertahankan)
+
+### Langkah Tes Manual (wajib dijalankan di lingkungan lokal)
+1. Siapkan direktori pengujian `./test_playground/` berisi folder target dummy (misalnya `./test_playground/cache_dummy/node_modules/file.txt`).
+2. Jalankan: `cargo run -- --path ./test_playground`
+3. Pilih item via `MultiSelect`, tekan Enter, lalu jawab Yes pada `"Pindahkan 1 item ke trash?"`.
+4. Verifikasi folder hilang dari `./test_playground/` dan muncul di `~/.local/share/Trash/files/`.
+5. Buka file manager, masuk ke Trash, dan pulihkan satu item untuk memastikan metadata freedesktop Trash (`.trashinfo`) valid dan item kembali ke lokasi semula.
