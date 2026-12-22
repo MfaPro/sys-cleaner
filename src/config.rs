@@ -1,6 +1,6 @@
 use serde::Deserialize;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default, Deserialize)]
 pub struct Config {
@@ -55,6 +55,41 @@ impl Config {
         }
 
         Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub struct WhitelistChecker {
+    root: PathBuf,
+    whitelist_rel: Vec<PathBuf>,
+}
+
+impl WhitelistChecker {
+    pub fn new(root: &Path, whitelist: &[String]) -> Result<Self, String> {
+        let root_canonical = fs::canonicalize(root).map_err(|e| format!("cannot canonicalize root: {}", e))?;
+        let mut whitelist_rel = Vec::new();
+        for entry in whitelist {
+            if entry.is_empty() || entry.starts_with('/') || entry.contains("..") {
+                return Err(format!("invalid whitelist entry '{}'", entry));
+            }
+            let rel = PathBuf::from(entry);
+            whitelist_rel.push(rel);
+        }
+        Ok(Self { root: root_canonical, whitelist_rel })
+    }
+
+    pub fn is_whitelisted(&self, path: &Path) -> bool {
+        let p = path.to_path_buf();
+        let rel = match p.strip_prefix(&self.root) {
+            Ok(r) => r,
+            Err(_) => return false,
+        };
+        for w in &self.whitelist_rel {
+            if rel.starts_with(w) {
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -136,5 +171,52 @@ custom_targets = ["dist/build"]
         let result = Config::load(Some(&config_path));
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("invalid target"));
+    }
+
+    #[test]
+    fn test_whitelist_checker_rejects_bad_entries() {
+        let temp_dir = TempDir::new().unwrap();
+        let root_path = temp_dir.path();
+
+        assert!(
+            WhitelistChecker::new(root_path, &["../x".to_string()]).is_err()
+                && WhitelistChecker::new(root_path, &["../x".to_string()])
+                    .unwrap_err()
+                    .contains("invalid whitelist entry")
+        );
+        assert!(
+            WhitelistChecker::new(root_path, &["/tmp".to_string()]).is_err()
+                && WhitelistChecker::new(root_path, &["/tmp".to_string()])
+                    .unwrap_err()
+                    .contains("invalid whitelist entry")
+        );
+    }
+
+    #[test]
+    fn test_whitelist_checker_basic() {
+        let temp_dir = TempDir::new().unwrap();
+        let root_path = temp_dir.path().to_path_buf();
+        fs::create_dir_all(&root_path).unwrap();
+
+        let backup_dir = root_path.join("backup");
+        fs::create_dir_all(&backup_dir).unwrap();
+        let critical_dir = backup_dir.join("critical");
+        fs::create_dir_all(&critical_dir).unwrap();
+
+        fs::write(backup_dir.join("other.txt"), b"").unwrap();
+        fs::write(critical_dir.join("x.txt"), b"").unwrap();
+
+        let whitelist = vec!["backup/critical".to_string()];
+        let checker = WhitelistChecker::new(&root_path, &whitelist).unwrap();
+
+        let file_path = critical_dir.join("x.txt");
+        assert!(checker.is_whitelisted(&file_path));
+
+        let other_path = backup_dir.join("other.txt");
+        assert!(!checker.is_whitelisted(&other_path));
+
+        let out_path = temp_dir.path().join("outside.txt");
+        fs::write(&out_path, b"").unwrap();
+        assert!(!checker.is_whitelisted(&out_path));
     }
 }
