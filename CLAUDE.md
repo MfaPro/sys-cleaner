@@ -9,6 +9,7 @@
 - Setelah selesai tiap tahap: jalankan `cargo build`, `cargo test`, dan `cargo clippy`, lalu laporkan hasilnya.
 - Commit ke git per tahap dengan pesan yang jelas, misalnya "Tahap 2: scanner".
 - Catat keputusan dan kendala di LOG.md.
+- Sebelum merencanakan atau menulis kode, baca CLAUDE.md dan ROADMAP.md dengan tool Read. Kutip baris yang relevan beserta nomor barisnya.
 
 ## Keamanan (wajib)
 - Saat development, operasi hapus HANYA boleh dijalankan pada ./test_playground/. Jangan pernah menargetkan ~, /, /usr, atau C:\Windows.

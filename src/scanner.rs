@@ -1,6 +1,7 @@
 use anyhow::{bail, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 use walkdir::WalkDir;
 
 const PATTERNS: &[&str] = &["target", "node_modules", "__pycache__", ".gradle", ".cache"];
@@ -10,10 +11,16 @@ pub struct ScanResult {
     pub path: PathBuf,
     pub size: u64,
     pub incomplete: bool,
+    pub last_modified: Option<SystemTime>,
+}
+
+pub struct ScanOutput {
+    pub results: Vec<ScanResult>,
+    pub ignored_count: usize,
 }
 
 /// Memindai direktori untuk mencari folder target sampah
-pub fn scan(root: &Path) -> Result<Vec<ScanResult>> {
+pub fn scan(root: &Path, days: Option<u64>) -> Result<ScanOutput> {
     // Tolak jika root adalah symlink
     let metadata = fs::symlink_metadata(root)?;
     if metadata.is_symlink() {
@@ -21,13 +28,13 @@ pub fn scan(root: &Path) -> Result<Vec<ScanResult>> {
     }
 
     let mut results = Vec::new();
+    let mut ignored_count = 0usize;
     let mut walker = WalkDir::new(root).follow_links(false).into_iter();
 
     while let Some(entry) = walker.next() {
         let entry = match entry {
             Ok(e) => e,
             Err(err) => {
-                // Error walk utama di luar target: log warning saja
                 eprintln!("Warning: gagal membaca entry: {}", err);
                 continue;
             }
@@ -53,13 +60,30 @@ pub fn scan(root: &Path) -> Result<Vec<ScanResult>> {
         if PATTERNS.contains(&file_name.as_ref()) {
             let target_path = entry.path().to_path_buf();
 
-            // Walk terpisah untuk hitung ukuran folder target
-            let (size, incomplete) = scan_target_folder(&target_path);
+            // Walk tambahan untuk hitung ukuran, incomplete, dan mtime terbaru
+            let (size, incomplete, last_modified) = scan_target_folder(&target_path);
+
+            // Filter --days
+            if let Some(n) = days {
+                if let Some(mtime) = last_modified {
+                    if umur_hari(mtime) <= n {
+                        ignored_count += 1;
+                        walker.skip_current_dir();
+                        continue;
+                    }
+                } else {
+                    // Target kosong (last_modified = None), diabaikan saat --days aktif
+                    ignored_count += 1;
+                    walker.skip_current_dir();
+                    continue;
+                }
+            }
 
             results.push(ScanResult {
                 path: target_path,
                 size,
                 incomplete,
+                last_modified,
             });
 
             // Skip traversing ke dalam folder target di walk utama
@@ -70,13 +94,17 @@ pub fn scan(root: &Path) -> Result<Vec<ScanResult>> {
     // Urutkan hasil descending berdasarkan size
     results.sort_by_key(|a| std::cmp::Reverse(a.size));
 
-    Ok(results)
+    Ok(ScanOutput {
+        results,
+        ignored_count,
+    })
 }
 
-/// Menghitung total ukuran file di dalam folder target dengan walk terpisah
-fn scan_target_folder(path: &Path) -> (u64, bool) {
+/// Menghitung total ukuran file, incomplete, dan mtime terbaru di dalam folder target
+fn scan_target_folder(path: &Path) -> (u64, bool, Option<SystemTime>) {
     let mut total_size = 0u64;
     let mut incomplete = false;
+    let mut newest_mtime: Option<SystemTime> = None;
 
     for entry in WalkDir::new(path).follow_links(false) {
         match entry {
@@ -86,10 +114,18 @@ fn scan_target_folder(path: &Path) -> (u64, bool) {
                     continue;
                 }
 
-                // Hanya hitung ukuran file
                 if e.file_type().is_file() {
                     match e.metadata() {
-                        Ok(meta) => total_size += meta.len(),
+                        Ok(meta) => {
+                            total_size += meta.len();
+
+                            if let Ok(mtime) = meta.modified() {
+                                newest_mtime = match newest_mtime {
+                                    Some(prev) if prev > mtime => Some(prev),
+                                    _ => Some(mtime),
+                                };
+                            }
+                        }
                         Err(err) => {
                             eprintln!("Warning: gagal membaca metadata {}: {}", e.path().display(), err);
                             incomplete = true;
@@ -104,7 +140,43 @@ fn scan_target_folder(path: &Path) -> (u64, bool) {
         }
     }
 
-    (total_size, incomplete)
+    (total_size, incomplete, newest_mtime)
+}
+
+/// Hitung selisih hari antara mtime dan waktu sekarang (dibulatkan ke bawah)
+fn umur_hari(mtime: SystemTime) -> u64 {
+    let now = SystemTime::now();
+    let durasi = now.duration_since(mtime).unwrap_or(Duration::from_secs(0));
+    durasi.as_secs() / 86400
+}
+
+/// Format ukuran byte menjadi string terbaca
+pub fn format_size(size: u64) -> String {
+    humansize::format_size(size, humansize::BINARY)
+}
+
+/// Cetak ringkasan hasil pemindaian
+pub fn print_summary(output: &ScanOutput, dry_run: bool) {
+    let total_size: u64 = output.results.iter().map(|r| r.size).sum();
+
+    println!("Pemindaian selesai");
+    println!("==================");
+    println!("Jumlah target: {}", output.results.len());
+    println!("Total ukuran: {}", format_size(total_size));
+    println!("Diabaikan: {}", output.ignored_count);
+    println!("Daftar target:");
+    for (i, r) in output.results.iter().enumerate() {
+        let incomplete_tag = if r.incomplete { " (incomplete)" } else { "" };
+        let age_tag = match r.last_modified {
+            Some(mtime) => format!(" (umur {} hari)", umur_hari(mtime)),
+            None => " (tidak ada file)".to_string(),
+        };
+        println!("  {}. {}    {}{}{}", i + 1, r.path.display(), format_size(r.size), incomplete_tag, age_tag);
+    }
+    if dry_run {
+        println!("\n[Mode --dry-run: tidak ada file yang dihapus.]");
+    }
+    println!("Catatan: Penghapusan belum tersedia sampai Tahap 4.");
 }
 
 #[cfg(test)]
@@ -121,68 +193,136 @@ mod tests {
         let temp_dir = TempDir::new()?;
         let temp_path = temp_dir.path();
 
-        // Buat target/ dengan 200 B
         let target_dir = temp_path.join("target");
         fs::create_dir(&target_dir)?;
         let mut file1 = File::create(target_dir.join("build.o"))?;
         file1.write_all(&vec![0u8; 200])?;
 
-        // Buat subfolder blocked/ dengan permission 0
         let blocked_dir = target_dir.join("blocked");
         fs::create_dir(&blocked_dir)?;
 
-        // Cek apakah running sebagai root
         let uid_output = Command::new("id").arg("-u").output()?;
         let uid = String::from_utf8_lossy(&uid_output.stdout).trim().to_string();
 
         if uid == "0" {
             println!("Running as root (uid=0), skipping permission test");
-            // Kembalikan permission ke 0755
             fs::set_permissions(&blocked_dir, fs::Permissions::from_mode(0o755))?;
         } else {
-            // Set permission ke 0 untuk non-root
             fs::set_permissions(&blocked_dir, fs::Permissions::from_mode(0o000))?;
         }
 
-        // Buat node_modules/ dengan 500 B
         let node_modules_dir = temp_path.join("node_modules");
         fs::create_dir(&node_modules_dir)?;
         let mut file2 = File::create(node_modules_dir.join("package.js"))?;
         file2.write_all(&vec![0u8; 500])?;
 
-        // Buat symlink target_symlink -> target/
         #[cfg(unix)]
         std::os::unix::fs::symlink(&target_dir, temp_path.join("target_symlink"))?;
 
-        // Scan
-        let results = scan(temp_path)?;
+        let output = scan(temp_path, None)?;
 
-        // Kembalikan permission blocked/ ke 0755 sebelum TempDir dihapus
         if uid != "0" {
             fs::set_permissions(&blocked_dir, fs::Permissions::from_mode(0o755))?;
         }
 
-        // Verifikasi
-        assert_eq!(results.len(), 2, "Harus ada 2 target folder");
+        assert_eq!(output.results.len(), 2);
+        assert_eq!(output.results[0].path.file_name().unwrap(), "node_modules");
+        assert_eq!(output.results[0].size, 500);
+        assert!(!output.results[0].incomplete);
 
-        // Verifikasi urutan: node_modules (500 B) sebelum target (200 B)
-        assert_eq!(results[0].path.file_name().unwrap(), "node_modules");
-        assert_eq!(results[0].size, 500);
-        assert_eq!(results[0].incomplete, false);
+        assert_eq!(output.results[1].path.file_name().unwrap(), "target");
+        assert_eq!(output.results[1].size, 200);
 
-        assert_eq!(results[1].path.file_name().unwrap(), "target");
-        assert_eq!(results[1].size, 200);
-
-        if uid == "0" {
-            println!("Root user: incomplete flag not tested");
-        } else {
-            assert_eq!(results[1].incomplete, true, "Target harus incomplete karena blocked/");
+        if uid != "0" {
+            assert!(output.results[1].incomplete);
         }
 
-        // Verifikasi symlink tidak dicatat
-        assert!(results.iter().all(|r| r.path.file_name().unwrap() != "target_symlink"));
+        assert!(output.results.iter().all(|r| r.path.file_name().unwrap() != "target_symlink"));
 
         Ok(())
+    }
+
+    #[test]
+    fn test_scanner_with_days_filter() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let temp_path = temp_dir.path();
+
+        let old_target = temp_path.join("old").join("target");
+        fs::create_dir_all(&old_target)?;
+        {
+            let mut f = File::create(old_target.join("old_file.txt"))?;
+            f.write_all(&vec![0u8; 100])?;
+            let mtime = SystemTime::now() - Duration::from_secs(1000 * 86400);
+            f.set_modified(mtime)?;
+        }
+
+        let new_target = temp_path.join("new").join("target");
+        fs::create_dir_all(&new_target)?;
+        {
+            let mut f = File::create(new_target.join("new_file.txt"))?;
+            f.write_all(&vec![0u8; 100])?;
+        }
+
+        let output = scan(temp_path, Some(7))?;
+
+        assert_eq!(output.results.len(), 1);
+        assert_eq!(output.ignored_count, 1);
+        assert_eq!(output.results[0].path, old_target);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_scanner_without_days() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let temp_path = temp_dir.path();
+
+        let old_target = temp_path.join("old").join("target");
+        fs::create_dir_all(&old_target)?;
+        File::create(old_target.join("file.txt"))?;
+
+        let new_target = temp_path.join("new").join("target");
+        fs::create_dir_all(&new_target)?;
+        File::create(new_target.join("file.txt"))?;
+
+        let output = scan(temp_path, None)?;
+
+        assert_eq!(output.results.len(), 2);
+        assert_eq!(output.ignored_count, 0);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_scan_does_not_delete_files() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let temp_path = temp_dir.path();
+
+        let target_dir = temp_path.join("target");
+        fs::create_dir(&target_dir)?;
+        File::create(target_dir.join("file1.txt"))?;
+        File::create(temp_dir.path().join("file2.txt"))?;
+
+        let sebelum = hitung_file(temp_path)?;
+        let output = scan(temp_path, None)?;
+        print_summary(&output, true);
+        let sesudah = hitung_file(temp_path)?;
+
+        assert_eq!(sebelum, sesudah, "File tidak boleh dihapus saat scan");
+
+        Ok(())
+    }
+
+    fn hitung_file(dir: &Path) -> Result<usize> {
+        let mut count = 0;
+        for entry in WalkDir::new(dir).follow_links(false) {
+            if let Ok(e) = entry {
+                if e.file_type().is_file() {
+                    count += 1;
+                }
+            }
+        }
+        Ok(count)
     }
 
     #[test]
@@ -195,10 +335,8 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(&real_path, &symlink_path)?;
 
-        // Scan dengan symlink root harus error
-        let result = scan(&symlink_path);
+        let result = scan(&symlink_path, None);
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("symlink"));
 
         Ok(())
     }

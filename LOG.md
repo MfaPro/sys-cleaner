@@ -47,3 +47,23 @@
 
 ### Status
 ✅ Tahap 2 selesai. Siap lanjut Tahap 3 (Filter & Mode Simulasi).
+
+---
+
+## Tahap 3: Filter Cerdas & Mode Simulasi (`--dry-run`)
+**Tanggal:** 2026-12-22
+
+### Keputusan
+- Tambah `indicatif` ke dependencies (sesuai tabel ROADMAP.md)
+- Satu walk per target dengan `follow_links(false)` menghitung sekaligus total ukuran, `incomplete`, dan `last_modified` terbaru
+- Cara menghitung ukuran per target dan output `(incomplete)` adalah keputusan desain implementasi Tahap 3, bukan spesifikasi dari ROADMAP.md
+- Target kosong (`last_modified = None`) diabaikan saat `--days` aktif
+- Mtime di masa depan dihitung sebagai 0 hari (tidak panic)
+- Umur hari dibulatkan ke bawah; target ditampilkan jika `umur > N` dan diabaikan jika `umur <= N`
+- `scan()` tidak punya parameter `dry_run`; `--dry-run` hanya memengaruhi output di `main.rs`
+- Spinner `indicatif` dihentikan dan dibersihkan (`finish_and_clear`) sebelum mencetak ringkasan
+
+### Selesai
+- `src/scanner.rs`: filter `--days`, `last_modified`, `format_size` (humansize), `print_summary`, dan unit test
+- `src/main.rs`: integrasi `scan()`, spinner `indicatif`, dan `print_summary()`
+- Unit test baru: filter `--days`, tanpa `--days`, verifikasi dry-run tidak menghapus file
