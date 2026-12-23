@@ -37,7 +37,15 @@ fn main() -> Result<()> {
     spinner.set_message(format!("Memindai {}...", args.path));
     spinner.enable_steady_tick(Duration::from_millis(100));
 
-    let output = scanner::scan(Path::new(&args.path), args.days);
+    let root_canonical = match std::fs::canonicalize(Path::new(&args.path)) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("Error: cannot canonicalize path: {}", e);
+            return Err(e.into());
+        }
+    };
+
+    let output = scanner::scan(&root_canonical, args.days, &config::Config::default());
 
     spinner.finish_and_clear();
 

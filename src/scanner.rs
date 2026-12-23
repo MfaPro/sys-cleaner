@@ -20,7 +20,7 @@ pub struct ScanOutput {
 }
 
 /// Memindai direktori untuk mencari folder target sampah
-pub fn scan(root: &Path, days: Option<u64>) -> Result<ScanOutput> {
+pub fn scan(root: &Path, days: Option<u64>, config: &crate::config::Config) -> Result<ScanOutput> {
     // Tolak jika root adalah symlink
     let metadata = fs::symlink_metadata(root)?;
     if metadata.is_symlink() {
@@ -180,6 +180,7 @@ pub fn print_summary(output: &ScanOutput, dry_run: bool) {
 
 #[cfg(test)]
 mod tests {
+    use crate::config::Config;
     use super::*;
     use std::fs::{self, File};
     use std::io::Write;
@@ -218,7 +219,7 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(&target_dir, temp_path.join("target_symlink"))?;
 
-        let output = scan(temp_path, None)?;
+        let output = scan(temp_path, None, &Config::default())?;
 
         if uid != "0" {
             fs::set_permissions(&blocked_dir, fs::Permissions::from_mode(0o755))?;
@@ -262,7 +263,7 @@ mod tests {
             f.write_all(&vec![0u8; 100])?;
         }
 
-        let output = scan(temp_path, Some(7))?;
+        let output = scan(temp_path, Some(7), &Config::default())?;
 
         assert_eq!(output.results.len(), 1);
         assert_eq!(output.ignored_count, 1);
@@ -284,7 +285,7 @@ mod tests {
         fs::create_dir_all(&new_target)?;
         File::create(new_target.join("file.txt"))?;
 
-        let output = scan(temp_path, None)?;
+        let output = scan(temp_path, None, &Config::default())?;
 
         assert_eq!(output.results.len(), 2);
         assert_eq!(output.ignored_count, 0);
@@ -303,7 +304,7 @@ mod tests {
         File::create(temp_dir.path().join("file2.txt"))?;
 
         let sebelum = hitung_file(temp_path)?;
-        let output = scan(temp_path, None)?;
+        let output = scan(temp_path, None, &Config::default())?;
         print_summary(&output, true);
         let sesudah = hitung_file(temp_path)?;
 
@@ -334,7 +335,7 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(&real_path, &symlink_path)?;
 
-        let result = scan(&symlink_path, None);
+        let result = scan(&symlink_path, None, &Config::default());
         assert!(result.is_err());
 
         Ok(())
