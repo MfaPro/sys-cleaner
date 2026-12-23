@@ -31,6 +31,9 @@ pub fn scan(root: &Path, days: Option<u64>, config: &crate::config::Config) -> R
     let mut ignored_count = 0usize;
     let mut walker = WalkDir::new(root).follow_links(false).into_iter();
 
+    let checker = crate::config::WhitelistChecker::new(root, &config.whitelist)
+        .map_err(|e| anyhow::anyhow!(e))?;
+
     while let Some(entry) = walker.next() {
         let entry = match entry {
             Ok(e) => e,
@@ -52,6 +55,12 @@ pub fn scan(root: &Path, days: Option<u64>, config: &crate::config::Config) -> R
 
         // Root (depth 0) tidak pernah dicocokkan dengan pola
         if entry.depth() == 0 {
+            continue;
+        }
+
+        // Lewati direktori yang ada di whitelist
+        if checker.is_whitelisted(entry.path()) {
+            walker.skip_current_dir();
             continue;
         }
 
@@ -323,6 +332,48 @@ mod tests {
             }
         }
         Ok(count)
+    }
+
+    #[test]
+    fn test_scan_skips_whitelisted_nested_folder() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let temp_path = temp_dir.path();
+
+        // Buat backup/critical/file.txt
+        let backup_critical = temp_path.join("backup").join("critical");
+        fs::create_dir_all(&backup_critical)?;
+        File::create(backup_critical.join("file.txt"))?;
+
+        // Buat backup/other.txt
+        let backup_dir = temp_path.join("backup");
+        fs::create_dir_all(&backup_dir)?;
+        File::create(backup_dir.join("other.txt"))?;
+
+        // Buat target/build.o
+        let target_dir = temp_path.join("target");
+        fs::create_dir(&target_dir)?;
+        File::create(target_dir.join("build.o"))?;
+
+        // Config dengan whitelist
+        let mut config = Config::default();
+        config.whitelist = vec!["backup/critical".to_string()];
+        config.custom_targets = vec![];
+
+        let output = scan(temp_path, None, &config)?;
+
+        // Assert: tidak ada entry di results.path yang berada di dalam backup/critical
+        for result in &output.results {
+            assert!(!result.path.starts_with(&backup_critical),
+                "backup/critical seharusnya di-skip oleh whitelist");
+        }
+
+        // Assert: results berisi tepat satu entry, yaitu target/
+        // ignored_count = 0 karena tidak ada --days filter
+        assert_eq!(output.results.len(), 1);
+        assert_eq!(output.results[0].path.file_name().unwrap(), "target");
+        assert_eq!(output.ignored_count, 0);
+
+        Ok(())
     }
 
     #[test]
