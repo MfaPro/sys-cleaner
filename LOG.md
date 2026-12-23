@@ -146,3 +146,10 @@
 - Pemulihan dari file manager: a.bin kembali ke test_playground/old/target/.
 - Folder yang tidak dipilih (new/target/b.bin) tetap utuh.
 - Pilihan kosong: program langsung selesai tanpa konfirmasi.
+
+### Tes Sistem Asli (2026-12-23)
+- Dry-run di ~/sys-cleaner: mendeteksi target/ (828,78 MiB) dan item test_playground. Tidak ada yang dihapus.
+- Pembatalan (jawaban "no"): program berhenti dengan "Dibatalkan.", target/ tetap utuh.
+- Pemindahan ke Trash (jawaban "yes"): tepat 1 item (~/sys-cleaner/target) pindah ke ~/.local/share/Trash/files/. test_playground tetap utuh.
+- Build ulang setelahnya berhasil, target/ dibuat kembali oleh cargo.
+- Belum diuji: Windows dan Android.
