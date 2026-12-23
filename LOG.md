@@ -153,3 +153,9 @@
 - Pemindahan ke Trash (jawaban "yes"): tepat 1 item (~/sys-cleaner/target) pindah ke ~/.local/share/Trash/files/. test_playground tetap utuh.
 - Build ulang setelahnya berhasil, target/ dibuat kembali oleh cargo.
 - Belum diuji: Windows dan Android.
+
+### Tes Windows (2026-12-23)
+- Toolchain: stable-x86_64-pc-windows-gnu dengan linker WinLibs (MinGW). MSVC tidak dipakai.
+- Bug: canonicalize() di Windows menambah prefix \\?\, sehingga strip_prefix pada WhitelistChecker gagal dan whitelist diam-diam tidak berfungsi. Diperbaiki dengan canonicalize root sebelum WalkDir dan di tes.
+- Tes permission (PermissionsExt) hanya berjalan di Unix, dikunci dengan #[cfg(unix)].
+- Hasil: 17 dari 17 tes lulus di Windows dan Linux.
