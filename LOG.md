@@ -140,3 +140,9 @@
 - Tahap 5d: config dimuat dari ~/.config/sys-cleaner/config.toml di main. custom_targets digabung dengan PATTERNS di scan(). Tes: test_scan_detects_custom_target.
 - Rayon: DITUNDA. Data uji 2000 file hanya sekitar 20 ms, terlalu kecil untuk menilai paralelisasi. Akan dicoba lagi dengan data sekitar 20.000 file. Jika selisihnya di bawah 20%, tidak dipakai.
 - Config: jika ~/.config/sys-cleaner/config.toml tidak ada, program memakai default.
+
+### Hasil Tes Manual Tahap 4b (2026-12-23)
+- Penghapusan ke Trash: old/target terpindah, item muncul di ~/.local/share/Trash/files/.
+- Pemulihan dari file manager: a.bin kembali ke test_playground/old/target/.
+- Folder yang tidak dipilih (new/target/b.bin) tetap utuh.
+- Pilihan kosong: program langsung selesai tanpa konfirmasi.
