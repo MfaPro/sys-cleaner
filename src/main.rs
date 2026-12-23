@@ -45,7 +45,10 @@ fn main() -> Result<()> {
         }
     };
 
-    let output = scanner::scan(&root_canonical, args.days, &config::Config::default());
+    let config = config::Config::load(None)
+        .map_err(|e| anyhow::anyhow!(e))?;
+
+    let output = scanner::scan(&root_canonical, args.days, &config);
 
     spinner.finish_and_clear();
 
