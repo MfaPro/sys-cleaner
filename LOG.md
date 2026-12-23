@@ -130,3 +130,13 @@
 3. Pilih item via `MultiSelect`, tekan Enter, lalu jawab Yes pada `"Pindahkan 1 item ke trash?"`.
 4. Verifikasi folder hilang dari `./test_playground/` dan muncul di `~/.local/share/Trash/files/`.
 5. Buka file manager, masuk ke Trash, dan pulihkan satu item untuk memastikan metadata freedesktop Trash (`.trashinfo`) valid dan item kembali ke lokasi semula.
+
+## Tahap 5: Konfigurasi & Whitelist
+
+- Tahap 5a: modul config (load dan validasi whitelist dan custom_targets).
+- Tahap 5b: WhitelistChecker, dengan validasi entri whitelist (tolak absolut dan "..").
+- Tahap 5c: signature scan menerima &Config. Path di-canonicalize sekali di main.
+- Tahap 5c-2: whitelist dilewati di scan() dengan skip_current_dir, sebelum pencocokan pola target. Tes end-to-end: test_scan_skips_whitelisted_nested_folder.
+- Tahap 5d: config dimuat dari ~/.config/sys-cleaner/config.toml di main. custom_targets digabung dengan PATTERNS di scan(). Tes: test_scan_detects_custom_target.
+- Rayon: DITUNDA. Data uji 2000 file hanya sekitar 20 ms, terlalu kecil untuk menilai paralelisasi. Akan dicoba lagi dengan data sekitar 20.000 file. Jika selisihnya di bawah 20%, tidak dipakai.
+- Config: jika ~/.config/sys-cleaner/config.toml tidak ada, program memakai default.
