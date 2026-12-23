@@ -34,6 +34,9 @@ pub fn scan(root: &Path, days: Option<u64>, config: &crate::config::Config) -> R
     let checker = crate::config::WhitelistChecker::new(root, &config.whitelist)
         .map_err(|e| anyhow::anyhow!(e))?;
 
+    let mut target_names: Vec<String> = PATTERNS.iter().map(|s| s.to_string()).collect();
+    target_names.extend(config.custom_targets.iter().cloned());
+
     while let Some(entry) = walker.next() {
         let entry = match entry {
             Ok(e) => e,
@@ -66,7 +69,7 @@ pub fn scan(root: &Path, days: Option<u64>, config: &crate::config::Config) -> R
 
         // Cek apakah nama folder cocok dengan pola target
         let file_name = entry.file_name().to_string_lossy();
-        if PATTERNS.contains(&file_name.as_ref()) {
+        if target_names.iter().any(|n| n == file_name.as_ref()) {
             let target_path = entry.path().to_path_buf();
 
             // Walk tambahan untuk hitung ukuran, incomplete, dan mtime terbaru
@@ -372,6 +375,29 @@ mod tests {
         assert_eq!(output.results.len(), 1);
         assert_eq!(output.results[0].path.file_name().unwrap(), "target");
         assert_eq!(output.ignored_count, 0);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_scan_detects_custom_target() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let temp_path = temp_dir.path();
+
+        let dist_dir = temp_path.join("dist");
+        fs::create_dir(&dist_dir)?;
+        let mut f = File::create(dist_dir.join("app.bin"))?;
+        f.write_all(b"x")?;
+
+        let config = Config {
+            whitelist: vec![],
+            custom_targets: vec!["dist".to_string()],
+        };
+
+        let output = scan(temp_path, None, &config)?;
+
+        assert_eq!(output.results.len(), 1);
+        assert_eq!(output.results[0].path.file_name().unwrap(), "dist");
 
         Ok(())
     }
