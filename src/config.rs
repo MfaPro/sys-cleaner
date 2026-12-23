@@ -195,7 +195,7 @@ custom_targets = ["dist/build"]
     #[test]
     fn test_whitelist_checker_basic() {
         let temp_dir = TempDir::new().unwrap();
-        let root_path = temp_dir.path().to_path_buf();
+        let root_path = temp_dir.path().canonicalize().unwrap();
         fs::create_dir_all(&root_path).unwrap();
 
         let backup_dir = root_path.join("backup");

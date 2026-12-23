@@ -27,6 +27,9 @@ pub fn scan(root: &Path, days: Option<u64>, config: &crate::config::Config) -> R
         bail!("path is symlink");
     }
 
+    let root_canon = root.canonicalize()?;
+
+    let root = root_canon.as_path();
     let mut results = Vec::new();
     let mut ignored_count = 0usize;
     let mut walker = WalkDir::new(root).follow_links(false).into_iter();
@@ -196,10 +199,13 @@ mod tests {
     use super::*;
     use std::fs::{self, File};
     use std::io::Write;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+    #[cfg(unix)]
     use std::process::Command;
     use tempfile::TempDir;
 
+    #[cfg(unix)]
     #[test]
     fn test_scanner_with_multiple_targets() -> Result<()> {
         let temp_dir = TempDir::new()?;
@@ -257,7 +263,8 @@ mod tests {
     #[test]
     fn test_scanner_with_days_filter() -> Result<()> {
         let temp_dir = TempDir::new()?;
-        let temp_path = temp_dir.path();
+        let temp_path_canon = temp_dir.path().canonicalize()?;
+        let temp_path = temp_path_canon.as_path();
 
         let old_target = temp_path.join("old").join("target");
         fs::create_dir_all(&old_target)?;
@@ -340,7 +347,8 @@ mod tests {
     #[test]
     fn test_scan_skips_whitelisted_nested_folder() -> Result<()> {
         let temp_dir = TempDir::new()?;
-        let temp_path = temp_dir.path();
+        let temp_path_canon = temp_dir.path().canonicalize()?;
+        let temp_path = temp_path_canon.as_path();
 
         // Buat backup/critical/file.txt
         let backup_critical = temp_path.join("backup").join("critical");
