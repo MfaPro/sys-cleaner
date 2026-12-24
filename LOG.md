@@ -159,3 +159,5 @@
 - Bug: canonicalize() di Windows menambah prefix \\?\, sehingga strip_prefix pada WhitelistChecker gagal dan whitelist diam-diam tidak berfungsi. Diperbaiki dengan canonicalize root sebelum WalkDir dan di tes.
 - Tes permission (PermissionsExt) hanya berjalan di Unix, dikunci dengan #[cfg(unix)].
 - Hasil: 17 dari 17 tes lulus di Windows dan Linux.
+
+- Hasil akhir lintas platform: Linux 19 dari 19 tes lulus. Windows 17 dari 17 tes lulus. Selisih 2 tes karena test_scanner_with_multiple_targets dan test_scan_detects_custom_target memakai #[cfg(unix)] di sisi tes permission, dan Windows tidak menjalankan tes yang bergantung pada izin Unix.
