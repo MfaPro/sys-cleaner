@@ -1,98 +1,99 @@
-# Roadmap Pengembangan: `sys-cleaner` (Rust CLI)
+# Development Roadmap: `sys-cleaner` (Rust CLI)
 
-Dokumen ini berisi panduan langkah demi langkah untuk membangun aplikasi CLI pembersih *cache* dan file sampah sistem menggunakan bahasa pemrograman **Rust**. Proyek ini dirancang bertahap dari dasar hingga siap digunakan secara aman di lingkungan Linux maupun Windows.
-
----
-
-## 🎯 Tujuan Proyek
-- Membangun utilitas CLI yang cepat, aman, dan hemat memori untuk memindai serta membersihkan file sampah sistem maupun sisa *build* pengembangan (`target/`, `node_modules/`, `.cache/`, `%TEMP%`).
-- Mempraktikkan konsep inti Rust: *Ownership & Borrowing*, *Error Handling* (`Result`, `Option`, `anyhow`), manipulasi *Filesystem*, konkurensi sederhana, dan pembuatan antarmuka CLI interaktif.
+This document provides step-by-step guidance for building a system cache and trash file utility CLI using the **Rust** programming language. This project is designed with incremental stages from fundamentals to production-ready safe use in both Linux and Windows environments.
 
 ---
 
-## 📦 Persiapan & Daftar Crate Utama
+## 🎯 Project Goals
+- Build a fast, safe, and memory-efficient CLI utility for scanning and cleaning system trash or development build leftovers (`target/`, `node_modules/`, `.cache/`, `%TEMP%`).
+- Practice core Rust concepts: *Ownership & Borrowing*, *Error Handling* (`Result`, `Option`, `anyhow`), *Filesystem manipulation*, simple concurrency, and building interactive CLI interfaces.
 
-Tambahkan dependensi berikut ke dalam file `Cargo.toml` sesuai tahapan pengerjaan:
+---
 
-| Crate | Kegunaan |
+## 📦 Prerequisites & Main Crate List
+
+Add the following dependencies to `Cargo.toml` according to the development stages:
+
+| Crate | Purpose |
 | :--- | :--- |
-| `clap` (fitur `derive`) | Parsing argumen dan *flag* CLI (`--scan`, `--clean`, `--dry-run`, `--days`) |
-| `walkdir` | Menelusuri direktori dan sub-direktori secara rekursif |
-| `humansize` | Mengonversi ukuran *byte* mentah menjadi format terbaca (`1.24 GB`, `450 MB`) |
-| `indicatif` | Menampilkan *progress bar* dan *spinner* saat proses pemindaian |
-| `dialoguer` | Membuat menu interaktif (*multi-select checklist* & konfirmasi) di terminal |
-| `trash` | Memindahkan file/folder ke *Recycle Bin* / *Trash* OS (lebih aman dari hapus permanen) |
-| `rayon` | Paralelisasi pemindaian direktori untuk meningkatkan kecepatan |
-| `anyhow` / `thiserror` | Penanganan dan pelaporan *error* yang rapi |
+| `clap` (derive feature) | CLI argument and flag parsing (`--scan`, `--clean`, `--dry-run`, `--days`) |
+| `walkdir` | Recursively traverse directories and subdirectories |
+| `humansize` | Convert raw bytes to human-readable format (`1.24 GB`, `450 MB`) |
+| `indicatif` | Display progress bars and spinners during scan operations |
+| `dialoguer` | Build interactive menus (multi-select checklist & confirmation) in terminal |
+| `trash` | Move files/folders to OS Recycle Bin / Trash (safer than permanent deletion) |
+| `rayon` | Parallel directory scanning to improve performance |
+| `anyhow` / `thiserror` | Refined error handling and reporting |
 
 ---
 
-## 🗺️ Tahapan Pengerjaan (Milestones)
+## 🗺️ Development Stages (Milestones)
 
-### Tahap 1: Inisialisasi Proyek & CLI Dasar
-**Fokus Belajar:** Struktur proyek Cargo, parsing argumen CLI, dan tipe data dasar.
-- [ ] Inisialisasi proyek baru dengan `cargo new sys-cleaner`.
-- [ ] Tambahkan `clap` ke `Cargo.toml` dan definisikan struktur argumen dasar:
-  - `--path <DIR>`: Direktori target pemindaian (default ke direktori saat ini atau folder *cache* standar).
-  - `--dry-run`: Mode simulasi tanpa menghapus file apa pun.
-  - `--days <ANGKA>`: Filter minimal umur file/folder yang tidak dimodifikasi.
-- [ ] Pastikan aplikasi dapat menampilkan pesan bantuan (`--help`) dan membaca input pengguna dengan benar.
+### Phase 1: Project Initialization & Basic CLI
+**Learning Focus:** Cargo project structure, CLI argument parsing, and basic data types.
+- [ ] Initialize a new project with `cargo new sys-cleaner`.
+- [ ] Add `clap` to `Cargo.toml` and define basic argument structure:
+  - `--path <DIR>`: Target directory to scan (defaults to current directory or standard cache folder).
+  - `--dry-run`: Simulation mode that does not delete any files.
+  - `--days <NUMBER>`: Minimum age filter for file/folder modifications.
+- [ ] Ensure the application can display help message (`--help`) and correctly read user input.
 
-### Tahap 2: Mesin Pemindai (*Scanner*) & Kalkulasi Ukuran
-**Fokus Belajar:** Iterasi *filesystem*, *error handling* (`PermissionDenied`), dan perhitungan ukuran rekursif.
-- [ ] Buat modul `src/scanner.rs` menggunakan `walkdir`.
-- [ ] Tentukan daftar pola target sampah umum:
+### Phase 2: Scanner Engine & Size Calculation
+**Learning Focus:** Filesystem iteration, *error handling* (`PermissionDenied`), and recursive size calculation.
+- [ ] Create `src/scanner.rs` module using `walkdir`.
+- [ ] Define a list of common trash target patterns:
   - **Developer Cache:** `target/` (Rust), `node_modules/` (Node.js), `__pycache__/` (Python), `.gradle/`.
-  - **System/User Cache:** `~/.cache/` (Linux) atau `%LOCALAPPDATA%\Temp` (Windows).
-- [ ] Hitung total ukuran dalam *byte* untuk setiap folder/file target yang ditemukan.
-- [ ] Tangani *error* izin akses (`std::io::ErrorKind::PermissionDenied`) dengan melewati folder terkunci tanpa membuat program *panic*.
-- [ ] Format hasil pemindaian menggunakan `humansize` dan urutkan dari ukuran terbesar ke terkecil.
+  - **System/User Cache:** `~/.cache/` (Linux) or `%LOCALAPPDATA%\Temp` (Windows).
+- [ ] Compute total size in bytes for each found target folder/file.
+- [ ] Handle permission access errors (`std::io::ErrorKind::PermissionDenied`) by skipping locked folders without causing the program to panic.
+- [ ] Format scan results using `humansize` and sort from largest to smallest.
 
-### Tahap 3: Filter Cerdas & Mode Simulasi (`--dry-run`)
-**Fokus Belajar:** Manipulasi metadata waktu (`SystemTime`), *filtering* iterator, dan keamanan operasi.
-- [ ] Baca metadata `modified()` pada file/direktori untuk menghitung selisih hari sejak terakhir diakses/diubah.
-- [ ] Implementasikan filter `--days` agar pengguna tidak tidak sengaja menghapus *cache* proyek yang sedang aktif dikerjakan.
-- [ ] Jadikan `--dry-run` sebagai perilaku aman untuk menampilkan ringkasan daftar target beserta total ruang penyimpanan yang *akan* dihemat.
-- [ ] Tambahkan *spinner* atau *progress bar* menggunakan `indicatif` selama pemindaian berlangsung.
+### Phase 3: Smart Filtering & Simulation Mode (`--dry-run`)
+**Learning Focus:** Time metadata manipulation (`SystemTime`), iterator filtering, and operation safety.
+- [ ] Read `modified()` metadata on file/directory to calculate days since last accessed/modified.
+- [ ] Implement `--days` filter to prevent accidentally deleting active project caches while working.
+- [ ] Make `--dry-run` a safe behavior for displaying a summary of target list along with total storage that *will* be saved.
+- [ ] Add a spinner or progress bar using `indicatif` during the scan.
 
-### Tahap 4: Penghapusan Interaktif & Pemindahan ke Trash
-**Fokus Belajar:** Interaksi terminal, manajemen *state*, dan operasi penghapusan aman.
-- [ ] Buat modul `src/cleaner.rs`.
-- [ ] Gunakan `dialoguer::MultiSelect` agar pengguna dapat memilih folder mana saja yang ingin dibersihkan menggunakan tombol panah dan spasi.
-- [ ] Sediakan dua mode penghapusan:
-  - **Default (Aman):** Pindahkan ke *Trash* sistem menggunakan crate `trash`.
-  - **Permanen (`--permanent`):** Hapus langsung menggunakan `std::fs::remove_dir_all` / `std::fs::remove_file` setelah konfirmasi ulang (`dialoguer::Confirm`).
-- [ ] Tampilkan laporan akhir berisi jumlah item yang dibersihkan, total ruang yang berhasil dibebaskan, serta daftar item yang gagal dihapus (jika ada).
+### Phase 4: Interactive Deletion & Move to Trash
+**Learning Focus:** Terminal interaction, state management, and safe deletion operations.
+- [ ] Create `src/cleaner.rs` module.
+- [ ] Use `dialoguer::MultiSelect` so users can select which folders to clean using arrow and space keys.
+- [ ] Support two deletion modes:
+  - **Default (Safe):** Move to system Trash using the `trash` crate.
+  - **Permanent (`--permanent`):** Delete directly using `std::fs::remove_dir_all` / `std::fs::remove_file` after a second confirmation (`dialoguer::Confirm`).
+- [ ] Display an final report containing the number of cleaned items, total free space, and a list of failed deletion items (if any).
 
-### Tahap 5: Optimasi Performa & Konfigurasi Lanjutan
-**Fokus Belajar:** Konkurensi data dan manajemen konfigurasi pengguna.
-- [ ] Gunakan `rayon` untuk memindai beberapa sub-direktori secara paralel guna mempercepat proses pada penyimpanan besar.
-- [ ] Tambahkan dukungan file konfigurasi opsional (misalnya `config.toml` di `~/.config/sys-cleaner/config.toml`) agar pengguna bisa menyimpan daftar *whitelist* (folder yang tidak boleh disentuh) dan daftar target kustom.
-- [ ] Tambahkan pengujian unit (*unit test*) menggunakan direktori sementara (`tempfile` crate) untuk memastikan logika pemindaian dan penghapusan berjalan akurat tanpa menyentuh file asli sistem.
+### Phase 5: Performance Optimization & Advanced Configuration
+**Learning Focus:** Data concurrency and user configuration management.
+- [ ] Use `rayon` to scan multiple subdirectories in parallel for faster processing on large storage.
+- [ ] Add optional configuration file support (for example `config.toml` at `~/.config/sys-cleaner/config.toml`) so users can store a whitelist (folders that must not be touched) and a custom target list.
+- [ ] Add unit tests (`tempfile` crate) using temporary directories to ensure scanning and deletion logic runs accurately without touching the actual system files.
 
 ---
 
-## 🏗️ Struktur Direktori Proyek
+## 🏗️ Project Directory Structure
 
 ```text
 sys-cleaner/
 ├── Cargo.toml
 ├── README.md
 └── src/
-    ├── main.rs         # Entry point, parsing CLI (clap), dan orkestrasi alur
-    ├── config.rs       # Daftar target default, whitelist, dan pembaca konfigurasi
-    ├── scanner.rs      # Logika walkdir, filter umur file, dan kalkulasi ukuran
-    └── cleaner.rs      # Menu interaktif (dialoguer) dan eksekusi penghapusan aman
+    ├── main.rs         # Entry point, CLI parsing (clap), and orchestration
+    ├── config.rs       # Default target list, whitelist, and configuration reader
+    ├── scanner.rs      # walkdir logic, file age filter, and size calculation
+    └── cleaner.rs      # Interactive menu (dialoguer) and safe deletion execution
 ```
 
 ---
 
-## 🛡️ Aturan Keamanan Wajib Selama Pengembangan
-1. **Jangan uji coba langsung di direktori sistem utama (`/`, `/usr`, `C:\Windows`)** selama tahap pengembangan. Selalu buat folder dummy khusus pengujian (misalnya `./test_playground/`).
-2. **Hindari mengikuti *symbolic link* (`follow_links(false)` pada `walkdir`)** agar aplikasi tidak keluar dari direktori target dan menghapus isi folder asli yang ditautkan.
-3. **Selalu tangani `Result` dengan eksplisit**—hindari penggunaan `.unwrap()` pada operasi I/O disk.
+## 🛡️ Mandatory Safety Rules During Development
+1. **Do not test directly on the main system directory (`/`, `/usr`, `C:\Windows`) during development stages.** Always create a dedicated dummy test folder (for example `./test_playground/`).
+2. **Avoid following symbolic links** (`follow_links(false)` on `walkdir`) so the application does not exit the target directory and delete the contents of the folder that are linked.
+3. **Always handle `Result` explicitly**—avoid using `.unwrap()` on disk I/O operations.
 
-## Catatan baru :
-- bisa di implementsikan pada 
-		- windows
-		- Android
+## New Notes:
+- Can be implemented on:
+  - **Windows**
+  - **Linux**
+  - **Android (Coming Soon)**
